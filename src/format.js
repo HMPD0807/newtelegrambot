@@ -109,6 +109,60 @@ export function weeklyReport(e, weekKey, nextWeekKey) {
   return lines.join('\n');
 }
 
+/** Full user guide (/guide). Blank lines split it into several Telegram messages if needed. */
+export function guide(e) {
+  const order = e.cfg.kitchenOrder.map((i) => e.cfg.members[i].name);
+  const hall = order.map((_, d) => order[(d + e.cfg.hallShift) % order.length]);
+  return [
+    '📖 *How the duty bot works*',
+    '',
+    '*1️⃣ Duties*',
+    `🍳 *Kitchen*: daily, a different person every day: ${order.join(' → ')} → repeat`,
+    `🛋️ *Hall*: daily, same idea but shifted: ${hall.join(' → ')}. Nobody gets kitchen + hall on the same day.`,
+    '🗑️ *Dustbin*: one person for the whole week',
+    '🚿 *Bathroom*: one person, once during the week',
+    '🥦 *Vegetables*: two people for the week',
+    '🧽 *Kitchen mop* and 🧹 *Hall mop*: Sunday deep clean, one person each',
+    '🛒 *DMart*: two people each month',
+    'Weekly duties rotate every Monday. Over every 4 weeks everyone does *exactly the same work*: 7 kitchen days, 7 hall days, and dustbin, bathroom, kitchen mop and hall mop once each, plus veg twice.',
+    '',
+    '*2️⃣ Marking work done*',
+    '• Send /done when you finish. It marks everything due today.',
+    '• Or be specific: /done kitchen, /done hall, /done bathroom, /done veg, /done dustbin, /done kitchen mop, /done hall mop, /done dmart',
+    '• Daily duties need a /done *every day*. Anything not marked done by the end of the week (Sunday night) counts as ❌ *missed*.',
+    '',
+    '*3️⃣ Can\'t do it? (turn-swap)*',
+    '• /cant kitchen: can\'t do your next kitchen day. The bot picks someone free to cover (never someone who already has kitchen/hall that day, if possible).',
+    '• /cant kitchen fri: a specific day · /cant bathroom harsh: ask a specific person',
+    '• *Fair swap:* whoever covers you gets their *next turn of the same duty* done by you. You skip one, they skip one, so nobody does extra.',
+    '• If the cover also can\'t, it passes on and the swap follows the person who finally does it. If the cover doesn\'t do it, the swap is cancelled.',
+    '',
+    '*4️⃣ Going away*',
+    '• /away 20-12 to 27-12 (also /away today, /away 25dec, /away next week, /away 3 days)',
+    '• Every duty during those days is covered automatically, with the same fair swap: you do the covers\' next turns when you\'re back.',
+    '• /back cancels your upcoming away dates.',
+    '',
+    '*5️⃣ The tally (/tally)*',
+    '• *done*: duties you finished · *missed*: duties you didn\'t mark done · *covered others*: times you did someone else\'s turn',
+    '• *Pending turn-swaps*: who still has to do whose next turn. When the swap is paid back, it disappears and everyone is even again.',
+    '• Counts update when a week closes (Monday morning). DMart counts when the month closes.',
+    '',
+    '*6️⃣ Reminders*',
+    '• Mon 9:00: 👥 group gets the week\'s chart; 💬 you get your own duties',
+    '• Every day 8:00: whoever has kitchen/hall today · 21:00: nudge if not /done yet',
+    '• Thu 19:00: nudge for weekly duties not done · Sat 19:00: heads-up for Sunday mops',
+    '• Sun 20:00: last call · Sun 21:30: 📋 weekly report in the group',
+    '• DMart: on the 1st, the 20th, and 3 days before month end',
+    '',
+    '*7️⃣ Other commands*',
+    '/status: this week + your duties · /next: next week · /report: weekly report now · /help: short command list',
+    '',
+    '*8️⃣ Joining (one time)*',
+    '• In the flat group send /iam <your name>, then open the bot privately and press *Start* so it can DM you.',
+    '• The bot is private to this flat: strangers can\'t use it, and it leaves any other group.',
+  ].join('\n');
+}
+
 export const HELP = [
   '🤖 *Duty bot: commands*',
   '',
@@ -121,6 +175,8 @@ export const HELP = [
   '/away 20-12 to 27-12: going away (also /away today, /away next week, /away 25dec)',
   '/back: cancel your upcoming away dates',
   '/report: weekly report · /tally: totals + pending swaps',
+  '',
+  '📖 /guide: full explanation of how everything works (duties, swaps, tally, reminders)',
 ].join('\n');
 
 export const ADMIN_HELP = [

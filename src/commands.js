@@ -1,6 +1,6 @@
 import { resolveDuty } from './duties.js';
 import { addDays, fmtDate, mondayOf, parseDate, weekdayIndex } from './time.js';
-import { ADMIN_HELP, HELP, chart, myDuties, tally, weeklyReport } from './format.js';
+import { ADMIN_HELP, HELP, chart, guide, myDuties, tally, weeklyReport } from './format.js';
 
 const UNKNOWN = Symbol('unknown');
 
@@ -91,6 +91,9 @@ function respond(e, from, rawText) {
 
     case 'back': case 'returned': case 'home':
       return e.clearAbsences(actor);
+
+    case 'guide': case 'rules': case 'howto': case 'info':
+      return guide(e);
 
     case 'tally': case 'score': case 'stats':
       return tally(e);

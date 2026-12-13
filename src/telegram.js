@@ -77,5 +77,6 @@ export const BOT_COMMANDS = [
   ['report', 'Weekly report'],
   ['tally', 'Who did what + pending swaps'],
   ['iam', 'Link your Telegram: /iam harsh'],
-  ['help', 'All commands'],
+  ['guide', 'How everything works (read this first)'],
+  ['help', 'Short command list'],
 ].map(([command, description]) => ({ command, description }));

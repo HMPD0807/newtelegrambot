@@ -84,3 +84,10 @@ test('date parsing', () => {
   assert.equal(parseDate('tomorrow', '2026-12-13'), '2026-12-14');
   assert.equal(parseDate('31-2', '2026-12-13'), null);
 });
+
+test('/guide explains duties, swaps, tally and reminders', () => {
+  const ctx = setup();
+  const t = ctx.say('2026-12-14', 'harsh', '/guide')[0].text;
+  for (const part of ['Kitchen', 'Harsh → Me → Yash → Harshal', 'turn-swap', 'tally', 'missed', 'Reminders', '/away']) assert.ok(t.includes(part), part);
+  for (const block of t.split('\n\n')) assert.ok(block.length < 4000);
+});
