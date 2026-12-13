@@ -1,8 +1,14 @@
+import { createHash } from 'node:crypto';
 import express from 'express';
 import { loadConfig } from './config.js';
 import { makeStore } from './store.js';
 import { BOT_COMMANDS, makeTelegram } from './telegram.js';
 import { createApp } from './app.js';
+
+// Telegram only allows A-Z a-z 0-9 _ - in the webhook secret, so hash whatever was configured.
+const hookSecret = process.env.TELEGRAM_SECRET
+  ? createHash('sha256').update(process.env.TELEGRAM_SECRET).digest('hex')
+  : undefined;
 
 /*
  * Two ways to run:
@@ -46,7 +52,7 @@ server.use(express.json());
 server.get('/', (_req, res) => res.send('Roommate duty bot is running ✅'));
 
 server.post('/telegram', (req, res) => {
-  if (env.TELEGRAM_SECRET && req.get('x-telegram-bot-api-secret-token') !== env.TELEGRAM_SECRET) return res.sendStatus(401);
+  if (hookSecret && req.get('x-telegram-bot-api-secret-token') !== hookSecret) return res.sendStatus(401);
   res.sendStatus(200);
   handleUpdate(req.body).catch((err) => console.error('update failed:', err));
 });
@@ -74,7 +80,7 @@ server.listen(port, async () => {
   if (publicUrl) {
     await bot.api('setWebhook', {
       url: `${publicUrl.replace(/\/$/, '')}/telegram`,
-      secret_token: env.TELEGRAM_SECRET || undefined,
+      secret_token: hookSecret,
       allowed_updates: UPDATES,
     });
     console.log(`📡 Webhook mode: ${publicUrl}/telegram`);
