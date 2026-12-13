@@ -1,57 +1,53 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { addDays } from '../src/time.js';
-import { assignment, setup } from './helpers.js';
+import { IDS, daily, setup, weekly } from './helpers.js';
 
-test('week 1 matches the agreed chart', () => {
+test('week 1 (14 Dec) is exactly what was agreed', () => {
   const { at } = setup();
-  assert.deepEqual(assignment(at('2026-12-14'), '2026-12-14'), {
-    me: ['dustbin', 'mop'],
-    harsh: ['kitchen'],
-    harshal: ['hall', 'veg'],
-    yash: ['bathroom', 'veg'],
+  assert.deepEqual(weekly(at('2026-12-14'), '2026-12-14'), {
+    me: ['dustbin'],
+    harsh: ['bathroom', 'veg'],
+    harshal: ['hmop'],
+    yash: ['kmop', 'veg'],
   });
 });
 
-test('weeks 2-4 match the agreed chart', () => {
+test('daily kitchen goes Harsh, Me, Yash, Harshal; hall is always someone else', () => {
   const { at } = setup();
   const e = at('2026-12-14');
-  assert.deepEqual(assignment(e, '2026-12-21').me, ['kitchen']);
-  assert.deepEqual(assignment(e, '2026-12-21').harsh, ['hall', 'veg']);
-  assert.deepEqual(assignment(e, '2026-12-28').yash, ['kitchen']);
-  assert.deepEqual(assignment(e, '2027-01-04').me, ['bathroom', 'veg']);
-  assert.deepEqual(assignment(e, '2027-01-04').harsh, ['dustbin', 'mop']);
+  const expectKitchen = ['harsh', 'me', 'yash', 'harshal'];
+  const expectHall = ['yash', 'harshal', 'harsh', 'me'];
+  for (let d = 0; d < 28; d++) {
+    const date = addDays('2026-12-14', d);
+    const { kitchen, hall } = daily(e, date);
+    assert.equal(kitchen, expectKitchen[d % 4], date);
+    assert.equal(hall, expectHall[d % 4], date);
+    assert.notEqual(kitchen, hall);
+  }
 });
 
-test('over 4 weeks everyone does exactly 7 duties, each single duty once and veg twice', () => {
+test('over 4 weeks everyone does exactly the same work', () => {
   const { at } = setup();
   const e = at('2026-12-14');
-  const count = {};
+  const count = Object.fromEntries(IDS.map((id) => [id, {}]));
   for (let w = 0; w < 4; w++) {
-    for (const [who, duties] of Object.entries(assignment(e, addDays('2026-12-14', 7 * w)))) {
-      for (const d of duties) { count[who] ??= {}; count[who][d] = (count[who][d] ?? 0) + 1; }
+    for (const s of e.period(`W:${addDays('2026-12-14', 7 * w)}`).slots) {
+      count[s.person][s.duty] = (count[s.person][s.duty] ?? 0) + 1;
     }
   }
-  for (const who of ['me', 'harsh', 'harshal', 'yash']) {
-    assert.deepEqual(count[who], { kitchen: 1, hall: 1, bathroom: 1, dustbin: 1, mop: 1, veg: 2 }, who);
+  for (const id of IDS) {
+    assert.deepEqual(count[id], { dustbin: 1, bathroom: 1, veg: 2, kmop: 1, hmop: 1, kitchen: 7, hall: 7 }, id);
   }
 });
 
-test('nobody gets Kitchen and Sunday mop in the same week', () => {
+test('DMart: January is Yash + Harsh, then all 6 pairs within 6 months', () => {
   const { at } = setup();
   const e = at('2026-12-14');
-  for (let w = 0; w < 8; w++) {
-    for (const duties of Object.values(assignment(e, addDays('2026-12-14', 7 * w)))) {
-      assert.ok(!(duties.includes('kitchen') && duties.includes('mop')));
-    }
-  }
-});
-
-test('DMart pairs cover all 6 combinations over 6 months', () => {
-  const { at } = setup();
-  const e = at('2026-12-14');
+  assert.equal(e.period('M:2026-12'), null);
+  assert.deepEqual(e.period('M:2027-01').slots.map((s) => s.person).sort(), ['harsh', 'yash']);
   const seen = new Set();
-  for (const m of ['2026-12', '2027-01', '2027-02', '2027-03', '2027-04', '2027-05']) {
+  for (const m of ['2027-01', '2027-02', '2027-03', '2027-04', '2027-05', '2027-06']) {
     seen.add(e.period(`M:${m}`).slots.map((s) => s.person).sort().join('+'));
   }
   assert.equal(seen.size, 6);

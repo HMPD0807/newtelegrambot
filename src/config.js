@@ -36,6 +36,8 @@ function validate(cfg) {
   }
   for (const role of cfg.roles) for (const d of role) if (!DUTIES[d]) throw new Error(`Unknown duty "${d}" in roles`);
   for (const pair of cfg.dmartPairs) for (const i of pair) if (i >= n) throw new Error('dmartPairs refers to a member that does not exist');
+  if ([...cfg.kitchenOrder].sort().join() !== [...Array(n).keys()].join()) throw new Error('kitchenOrder must list every member index exactly once');
+  if (cfg.hallShift % n === 0) throw new Error('hallShift must not be a multiple of the member count (same person would get kitchen and hall)');
   if (new Date(`${cfg.startMonday}T00:00:00Z`).getUTCDay() !== 1) throw new Error(`startMonday ${cfg.startMonday} is not a Monday`);
   const ids = new Set(cfg.members.map((m) => m.id));
   if (ids.size !== n) throw new Error('Two members have the same name');

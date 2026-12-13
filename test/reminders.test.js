@@ -13,55 +13,60 @@ test('Monday 09:00: chart to the group + personal duties to all 4, only once', (
   assert.equal(ctx.tick('2026-12-14', '09:15').filter((m) => m.text.includes('New week')).length, 0);
 });
 
-test('daily nudge only to Kitchen/Hall people, and not after done', () => {
+test('daily: morning + evening reminder to today\'s kitchen/hall people, not after done', () => {
   const ctx = setup();
   ctx.tick('2026-12-14', '09:05');
-  const out = ctx.tick('2026-12-15', '20:05').filter((m) => m.text.includes('Quick reminder'));
-  assert.deepEqual(out.map((m) => m.to).sort(), ['harsh', 'harshal']);
+  // Tue 15: kitchen Me, hall Harshal
+  const morning = ctx.tick('2026-12-15', '08:05').filter((m) => m.text.includes('Today'));
+  assert.deepEqual(morning.map((m) => m.to).sort(), ['harshal', 'me']);
+  ctx.say('2026-12-15', 'me', '/done kitchen', '13:00');
+  const evening = ctx.tick('2026-12-15', '21:05').filter((m) => m.text.includes('Did you finish'));
+  assert.deepEqual(evening.map((m) => m.to), ['harshal']);
 });
 
-test('Thursday nudge skips people who are done', () => {
+test('Thursday nudge: weekly duties only, skips what is done', () => {
   const ctx = setup();
   ctx.tick('2026-12-14', '09:05');
-  ctx.say('2026-12-16', 'yash', 'done bathroom');
+  ctx.say('2026-12-16', 'harsh', '/done bathroom');
   const out = ctx.tick('2026-12-17', '19:05').filter((m) => m.text.includes('Midweek'));
-  const yash = out.find((m) => m.to === 'yash');
-  assert.ok(yash && !yash.text.includes('Bathroom') && yash.text.includes('Vegetables'));
+  const harsh = out.find((m) => m.to === 'harsh');
+  assert.ok(harsh && !harsh.text.includes('Bathroom') && harsh.text.includes('Vegetables'));
+  assert.ok(!out.some((m) => m.text.includes('Kitchen')));
 });
 
-test('Saturday heads-up goes to the Sunday mop person', () => {
+test('Saturday heads-up goes to the two mop people', () => {
   const ctx = setup();
   ctx.tick('2026-12-14', '09:05');
   const out = ctx.tick('2026-12-19', '19:05').filter((m) => m.text.includes('Heads-up'));
-  assert.deepEqual(out.map((m) => m.to), ['me']);
+  assert.deepEqual(out.map((m) => m.to).sort(), ['harshal', 'yash']);
 });
 
-test('Sunday 21:30 weekly report to the group: done, pending, covered, swaps, next week', () => {
+test('Sunday 21:30 weekly report to the group', () => {
   const ctx = setup();
   ctx.tick('2026-12-14', '09:05');
-  ctx.say('2026-12-15', 'harsh', 'cant kitchen');
-  ctx.say('2026-12-20', 'me', 'done', '18:00');
+  ctx.say('2026-12-15', 'me', '/cant kitchen');
+  ctx.say('2026-12-20', 'me', '/done', '18:00');
   const out = ctx.tick('2026-12-20', '21:35').filter((m) => m.text.includes('Weekly report'));
   assert.deepEqual(out.map((m) => m.to), ['group']);
   const t = out[0].text;
-  for (const part of ['Done', 'Pending', 'Covered', 'Turn-swaps', 'Next week', 'Week 2']) assert.ok(t.includes(part), part);
-  assert.ok(require_len(t));
+  for (const part of ['Done', 'Covered', 'Turn-swaps', 'Next week', 'Week 2', 'Kitchen']) assert.ok(t.includes(part), part);
+  assert.ok(t.length < 3500);
 });
 
-function require_len(t) { return t.length < 1500; }
-
-test('next Monday closes last week and reports misses', () => {
+test('next Monday closes last week and reports misses per person', () => {
   const ctx = setup();
   ctx.tick('2026-12-14', '09:05');
-  for (const id of ['me', 'harsh', 'harshal']) ctx.say('2026-12-20', id, 'done', '21:00');
+  for (let d = 0; d < 7; d++) for (const id of ['me', 'harsh', 'harshal']) ctx.say(`2026-12-${14 + d}`, id, '/done', '21:00');
+  for (const id of ['me', 'harsh', 'harshal']) ctx.say('2026-12-20', id, '/done mop', '21:00');
   const out = ctx.tick('2026-12-21', '09:05');
-  assert.ok(out[0].text.includes('Last week missed: Yash'));
-  assert.equal(ctx.state.stats.yash.missed, 2);
+  assert.ok(out[0].text.includes('Last week missed: Yash'), out[0].text);
+  assert.equal(ctx.state.stats.yash.missed, 6); // veg, kitchen mop, kitchen Wed+Sun, hall Mon+Fri
 });
 
 test('DMart announcement on the 1st, reminder on the 20th', () => {
   const ctx = setup();
   const out = ctx.tick('2027-01-01', '10:05').filter((m) => m.text.includes('DMart duty'));
+  assert.deepEqual(out.filter((m) => m.to !== 'group').map((m) => m.to).sort(), ['harsh', 'yash']);
   assert.equal(out.filter((m) => m.to !== 'group').length, 2);
   assert.equal(out.filter((m) => m.to === 'group').length, 1);
   const late = ctx.tick('2027-01-20', '10:05').filter((m) => m.text.includes("isn't done"));

@@ -59,6 +59,19 @@ export function fmtDate(date) {
   return `${d} ${MONTHS[m - 1][0].toUpperCase()}${MONTHS[m - 1].slice(1)}`;
 }
 
+const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+/** '2026-12-14' -> 'Mon 14' */
+export function fmtDay(date) {
+  return `${DAYS[dayOfWeek(date)]} ${Number(date.slice(8, 10))}`;
+}
+
+/** 'mon'/'monday' -> 0 ... 'sun'/'sunday' -> 6, else null */
+export function weekdayIndex(token) {
+  const i = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'].indexOf(String(token).toLowerCase().slice(0, 3));
+  return i >= 0 && /^[a-z]+$/i.test(token) ? i : null;
+}
+
 /** '2026-12' -> 'December 2026' */
 export function fmtMonth(month) {
   const [y, m] = month.split('-').map(Number);

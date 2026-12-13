@@ -74,7 +74,7 @@ test('/setgroup is admin-only; covers are posted in the group', async () => {
   assert.match(sent.at(-1).html, /Only the admin/);
   sent.length = 0;
   await say(2, '/cant kitchen', GROUP);
-  assert.ok(sent.some((m) => m.chatId === GROUP && m.html.includes('covers')));
+  assert.ok(sent.some((m) => m.chatId === GROUP && m.html.includes('does <b>Kitchen</b>')));
   assert.ok(sent.some((m) => m.chatId === 2));
 });
 

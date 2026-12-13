@@ -4,17 +4,17 @@ import { handleMessage } from '../src/commands.js';
 import { tick } from '../src/reminders.js';
 import { istToMs } from '../src/time.js';
 
+export const IDS = ['me', 'harsh', 'harshal', 'yash'];
+
 export function setup() {
   const cfg = loadConfig({}, {
     members: [
-      { id: 'me', name: 'Me', phone: '911' },
-      { id: 'harsh', name: 'Harsh', phone: '912' },
-      { id: 'harshal', name: 'Harshal', phone: '913' },
-      { id: 'yash', name: 'Yash', phone: '914' },
+      { id: 'me', name: 'Me' },
+      { id: 'harsh', name: 'Harsh' },
+      { id: 'harshal', name: 'Harshal' },
+      { id: 'yash', name: 'Yash' },
     ],
     admin: 'me',
-    startMonday: '2026-12-14',
-    dmartStartMonth: '2026-12',
   });
   const state = newState();
   const at = (date, time = '12:00') => new Engine(cfg, state, istToMs(date, time));
@@ -25,11 +25,20 @@ export function setup() {
   };
 }
 
-/** Who has which duties in a week: { me: ['dustbin','mop'], ... } */
-export function assignment(e, monday) {
+/** Weekly (non-daily) duties per person: { me: ['dustbin'], ... } */
+export function weekly(e, monday) {
   const p = e.period(`W:${monday}`);
   const res = {};
-  for (const s of p.slots) (res[s.person] ??= []).push(s.duty);
+  for (const s of p.slots) if (s.duty !== 'kitchen' && s.duty !== 'hall') (res[s.person] ??= []).push(s.duty);
   for (const k of Object.keys(res)) res[k].sort();
   return res;
+}
+
+/** Who has kitchen/hall on a date: { kitchen: 'harsh', hall: 'yash' } */
+export function daily(e, date) {
+  const p = e.period(e.weekKey(date));
+  return {
+    kitchen: p.slots.find((s) => s.duty === 'kitchen' && s.date === date).person,
+    hall: p.slots.find((s) => s.duty === 'hall' && s.date === date).person,
+  };
 }

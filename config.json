@@ -1,22 +1,28 @@
 {
-  "_comment": "Non-secret settings. Names + phone numbers go in the MEMBERS env variable (see .env.example). Member order matters: it decides the rotation.",
+  "_comment": "Member order comes from MEMBERS (e.g. Me,Harsh,Harshal,Yash). Numbers below are positions in that list: 0=Me 1=Harsh 2=Harshal 3=Yash.",
 
   "startMonday": "2026-12-14",
-  "dmartStartMonth": "2026-12",
 
+  "_roles": "Weekly duties. Person i gets roles[(i + roleOffset + week) % 4]. Week 1: Me dustbin, Harsh bathroom+veg, Harshal hall mop, Yash veg+kitchen mop.",
   "roles": [
-    ["kitchen"],
-    ["hall", "veg"],
+    ["dustbin"],
     ["bathroom", "veg"],
-    ["dustbin", "mop"]
+    ["hmop"],
+    ["veg", "kmop"]
   ],
-  "roleOffset": 3,
+  "roleOffset": 0,
 
-  "dmartPairs": [[0, 1], [2, 3], [0, 2], [1, 3], [0, 3], [1, 2]],
+  "_daily": "Kitchen: kitchenOrder[day % 4] (Harsh, Me, Yash, Harshal from Mon 14 Dec). Hall: same order shifted by hallShift, so never the same person on the same day.",
+  "kitchenOrder": [1, 0, 3, 2],
+  "hallShift": 2,
+
+  "dmartStartMonth": "2027-01",
+  "dmartPairs": [[1, 3], [0, 2], [0, 1], [2, 3], [0, 3], [1, 2]],
 
   "times": {
     "announce": "09:00",
-    "daily": "20:00",
+    "morning": "08:00",
+    "daily": "21:00",
     "midweek": "19:00",
     "saturday": "19:00",
     "final": "20:00",

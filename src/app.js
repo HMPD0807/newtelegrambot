@@ -92,6 +92,9 @@ export function createApp({ cfg, store, bot, clock = () => Date.now(), log = con
         //  - the admin: in a private chat, only while the admin isn't linked yet
         //  - everyone else: only inside our group (only people you added can be there)
         const adminFirst = isPrivate && target?.admin && !links[target.id];
+        if (isPrivate && !links[admin.id] && !adminFirst) {
+          return e.reply(`👋 Setup: the admin links first. Send /iam ${admin.id} (type it, including your name).`);
+        }
         if (!adminFirst && !inOurGroup) {
           if (!memberId && isPrivate && links[admin.id]) return e.reply('🔒 This is a private bot for one flat. To join, send /iam <your name> inside the flat\'s Telegram group.');
           if (!memberId && isPrivate) return e.reply('🔒 This is a private bot for one flat.');
@@ -111,7 +114,8 @@ export function createApp({ cfg, store, bot, clock = () => Date.now(), log = con
 
       if (!memberId) {
         // Strangers: one short line in private, silence in the group.
-        if (isPrivate) e.reply('🔒 This is a private bot for one flat.');
+        if (isPrivate && !links[admin.id]) e.reply(`👋 Setup: the admin links first. Send /iam ${admin.id} (type it, including your name).`);
+        else if (isPrivate) e.reply('🔒 This is a private bot for one flat. Roommates: send /iam <your name> inside the flat group.');
         else if (inOurGroup && text.trim().startsWith('/')) e.reply(`First link yourself: /iam <name>\nNames: ${names}`);
         return;
       }

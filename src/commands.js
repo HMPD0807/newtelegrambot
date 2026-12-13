@@ -1,5 +1,5 @@
 import { resolveDuty } from './duties.js';
-import { addDays, fmtDate, mondayOf, parseDate } from './time.js';
+import { addDays, fmtDate, mondayOf, parseDate, weekdayIndex } from './time.js';
 import { ADMIN_HELP, HELP, chart, myDuties, tally, weeklyReport } from './format.js';
 
 const UNKNOWN = Symbol('unknown');
@@ -66,19 +66,18 @@ function respond(e, from, rawText) {
     }
 
     case 'done': case 'did': case 'finished': case 'completed': {
-      const duty = resolveDuty(args[0]);
-      if (args[0] && !duty) return unknownDuty(args[0]);
-      const msg = e.markDone(actor, duty);
+      const a = parseDutyArgs(e, args);
+      if (a.unknown) return unknownDuty(a.unknown);
+      const msg = e.markDone(actor, a.duty, a.date);
       if (actor !== from) e.send(actor, `ℹ️ ${me.name} marked this for you:\n${msg}`);
       return msg;
     }
 
     case 'cant': {
-      const duty = resolveDuty(args[0]);
-      if (args[0] && !duty && !findMember(e, args[0])) return unknownDuty(args[0]);
-      const who = args.slice(duty ? 1 : 0).map((t) => findMember(e, t)).find(Boolean) ?? null;
-      if (who === actor) return "You can't cover yourself 😅";
-      return e.cantDo(actor, duty, who);
+      const a = parseDutyArgs(e, args);
+      if (a.unknown) return unknownDuty(a.unknown);
+      if (a.who === actor) return "You can't cover yourself 😅";
+      return e.cantDo(actor, a.duty, a.who, a.date);
     }
 
     case 'away': case 'leave': case 'going': case 'out': {
@@ -130,7 +129,34 @@ function findMember(e, token) {
 }
 
 function unknownDuty(t) {
-  return `I don't know the duty "${t}". Use: kitchen, hall, veg, bathroom, dustbin, mop, dmart.`;
+  return `I don't know "${t}". Use: kitchen, hall, veg, bathroom, dustbin, kitchen mop, hall mop, dmart (and optionally a day like fri, or a name).`;
+}
+
+/** "kitchen mop", "kitchen fri", "bathroom harsh", "hall 18-12" -> { duty, date, who } */
+function parseDutyArgs(e, args) {
+  const out = { duty: null, date: null, who: null, unknown: null };
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    if (!out.duty && (a === 'kitchen' || a === 'hall') && (args[i + 1] === 'mop' || args[i + 1] === 'pocha')) {
+      out.duty = a === 'kitchen' ? 'kmop' : 'hmop';
+      i++;
+    } else if (!out.duty && resolveDuty(a)) {
+      out.duty = resolveDuty(a);
+    } else if (!out.date && weekdayIndex(a) !== null) {
+      // a weekday: this week's, or next week's if it already passed
+      let d = addDays(mondayOf(e.today()), weekdayIndex(a));
+      if (d < e.today()) d = addDays(d, 7);
+      out.date = d;
+    } else if (!out.date && /\d/.test(a) && parseDate(a, e.today())) {
+      out.date = parseDate(a, e.today());
+    } else if (!out.who && findMember(e, a)) {
+      out.who = findMember(e, a);
+    } else if (a !== 'today') {
+      out.unknown ??= a;
+    }
+  }
+  if (args.includes('today')) out.date = e.today();
+  return out;
 }
 
 /** Parse "20-12 to 27-12", "20-12 27-12", "25 dec", "today", "this week", "next week", "3 days". */

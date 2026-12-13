@@ -1,5 +1,5 @@
-import { DAILY_DUTIES, DUTIES } from './duties.js';
-import { addDays, daysInMonth, fmtDate, ist, mondayOf, toMinutes } from './time.js';
+import { DAILY_DUTIES, DUTIES, MOP_DUTIES } from './duties.js';
+import { addDays, daysInMonth, fmtDate, fmtDay, ist, mondayOf, toMinutes } from './time.js';
 import { chart, myDuties, weeklyReport } from './format.js';
 
 /**
@@ -7,9 +7,9 @@ import { chart, myDuties, weeklyReport } from './format.js';
  * remembers it in state.sent, so running it again never double-sends.
  *
  *  Monday   09:00  weekly chart + each person's duties (also closes last week)
- *  daily    20:00  Kitchen & Hall people get a short nudge
+ *  daily    08:00  today's Kitchen & Hall people; 21:00 nudge if not done
  *  Thursday 19:00  nudge for anything not marked done (bathroom, veg, dustbin)
- *  Saturday 19:00  heads-up to tomorrow's Sunday-mop person
+ *  Saturday 19:00  heads-up to tomorrow's kitchen-mop and hall-mop people
  *  Sunday   20:00  last call for anything still pending
  *  1st      10:00  DMart pair for the month (also closes last month)
  *  20th and 3 days before month end: DMart reminder if not done
@@ -32,24 +32,30 @@ export function tick(e) {
 
   const p = e.s.periods[W];
   if (p && !p.closed) {
+    const todays = p.slots.filter((s) => DAILY_DUTIES.includes(s.duty) && s.date === t.date);
+    if (e.cfg.dailyReminders && after(times.morning)) {
+      once(`morning:${t.date}`, () => {
+        for (const s of todays) {
+          if (!s.done) e.send(s.person, `${DUTIES[s.duty].emoji} Good morning! Today *${DUTIES[s.duty].short}* is yours. Send /done ${s.duty} when finished.`);
+        }
+      });
+    }
     if (e.cfg.dailyReminders && after(times.daily)) {
       once(`daily:${t.date}`, () => {
-        for (const s of p.slots) {
-          if (DAILY_DUTIES.includes(s.duty) && !s.done) {
-            e.send(s.person, `${DUTIES[s.duty].emoji} Quick reminder: today's *${DUTIES[s.duty].short}* is yours.`);
-          }
+        for (const s of todays) {
+          if (!s.done) e.send(s.person, `${DUTIES[s.duty].emoji} Did you finish today's *${DUTIES[s.duty].short}*? Send /done ${s.duty}. Not done by tonight = missed.`);
         }
       });
     }
     if (dayIdx === 3 && after(times.midweek)) {
-      once(`midweek:${W}`, () => nudge(e, p, (s) => !DAILY_DUTIES.includes(s.duty) && s.duty !== 'mop',
+      once(`midweek:${W}`, () => nudge(e, p, (s) => !s.date,
         '⏰ Midweek check: still pending', 'Reply /done once finished, or /cant <duty> if you need a cover.'));
     }
     if (dayIdx === 5 && after(times.saturday)) {
       once(`saturday:${W}`, () => {
         for (const s of p.slots) {
-          if (s.duty === 'mop' && !s.done) {
-            e.send(s.person, `🧽 Heads-up: tomorrow (Sunday) the *full kitchen + hall mop* is yours.`);
+          if (MOP_DUTIES.includes(s.duty) && !s.done) {
+            e.send(s.person, `${DUTIES[s.duty].emoji} Heads-up: tomorrow (Sunday) the *${DUTIES[s.duty].short}* is yours.`);
           }
         }
       });
@@ -59,7 +65,7 @@ export function tick(e) {
       once(`report:${W}`, () => e.post(weeklyReport(e, W, `W:${addDays(mondayOf(t.date), 7)}`)));
     }
     if (dayIdx === 6 && after(times.final)) {
-      once(`final:${W}`, () => nudge(e, p, () => true,
+      once(`final:${W}`, () => nudge(e, p, (s) => !DAILY_DUTIES.includes(s.duty),
         '🔔 Last call for this week: still pending',
         'Reply /done tonight. Anything not done counts as missed in the tally.'));
     }
@@ -102,9 +108,10 @@ export function announceWeek(e, W) {
     const old = e.s.periods[key];
     if (key[0] !== 'W' || key >= W || old.closed) continue;
     const missed = e.closePeriod(old);
-    summary.push(missed.length
-      ? `Last week missed: ${missed.map((s) => `${e.name(s.person)} (${DUTIES[s.duty].short})`).join(', ')} ❌`
-      : 'Last week: everything done 💯');
+    if (!missed.length) { summary.push('Last week: everything done 💯'); continue; }
+    const byPerson = {};
+    for (const s of missed) (byPerson[s.person] ??= []).push(DUTIES[s.duty].short + (s.date && DAILY_DUTIES.includes(s.duty) ? ` ${fmtDay(s.date)}` : ''));
+    summary.push(`❌ Last week missed: ${Object.entries(byPerson).map(([id, l]) => `${e.name(id)} (${l.join(', ')})`).join('; ')}`);
   }
 
   if (e.isPausedWeek(W)) {

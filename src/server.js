@@ -31,6 +31,7 @@ async function handleUpdate(update) {
   }
   const msg = update.message;
   if (!msg?.text || !msg.from || msg.from.is_bot) return;
+  console.log(`📩 ${msg.chat.type === 'private' ? 'DM' : `group ${msg.chat.id}`} from user ${msg.from.id}: ${msg.text.slice(0, 40)}`);
   await app.inbound({
     userId: msg.from.id,
     chatId: msg.chat.id,
