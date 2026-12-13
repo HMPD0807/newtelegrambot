@@ -1,0 +1,143 @@
+import { resolveDuty } from './duties.js';
+import { addDays, fmtDate, mondayOf, parseDate } from './time.js';
+import { ADMIN_HELP, HELP, chart, myDuties, tally, weeklyReport } from './format.js';
+
+/** Handle one WhatsApp message from a roommate. Replies are queued on e.out. */
+export function handleMessage(e, from, rawText) {
+  const reply = respond(e, from, rawText);
+  if (reply) e.send(from, reply);
+}
+
+function respond(e, from, rawText) {
+  const me = e.member(from);
+  let text = rawText.toLowerCase().trim()
+    .replace(/[’']/g, '')
+    .replace(/\b(cannot|can not|cant|unable|skip)\b/g, 'cant')
+    .replace(/[!?.,]+$/g, '');
+  let tokens = text.split(/\s+/).filter(Boolean);
+
+  // Admin can act for someone else: "... for harsh" or "away harsh 20-12"
+  let actor = from;
+  if (me.admin) {
+    const forIdx = tokens.indexOf('for');
+    if (forIdx > 0 && findMember(e, tokens[forIdx + 1])) {
+      actor = findMember(e, tokens[forIdx + 1]);
+      tokens.splice(forIdx, 2);
+    } else if (tokens[0] === 'away' && findMember(e, tokens[1])) {
+      actor = findMember(e, tokens[1]);
+      tokens.splice(1, 1);
+    }
+  }
+
+  const cmd = tokens[0] ?? '';
+  const args = tokens.slice(1);
+
+  switch (cmd) {
+    case 'hi': case 'hello': case 'hey': case 'help': case 'menu': case 'commands':
+      return HELP + (me.admin ? `\n${ADMIN_HELP}` : '');
+
+    case 'status': case 'week': case 'chart': case 'duty': case 'duties': {
+      const wk = e.weekKey();
+      const mine = [...myDuties(e, e.period(wk), from), ...myDuties(e, e.period(e.monthKey()), from)];
+      return `${chart(e, wk)}\n\n👤 *Your duties:*\n${mine.length ? mine.join('\n') : '• Nothing this week 🎉'}`;
+    }
+
+    case 'next': {
+      const wk = `W:${addDays(mondayOf(e.today()), 7)}`;
+      const mine = myDuties(e, e.period(wk), from);
+      return `${chart(e, wk)}\n\n👤 *Your duties next week:*\n${mine.length ? mine.join('\n') : '• Nothing 🎉'}`;
+    }
+
+    case 'done': case 'did': case 'finished': case 'completed': {
+      const duty = resolveDuty(args[0]);
+      if (args[0] && !duty) return unknownDuty(args[0]);
+      const msg = e.markDone(actor, duty);
+      if (actor !== from) e.send(actor, `ℹ️ ${me.name} marked this for you:\n${msg}`);
+      return msg;
+    }
+
+    case 'cant': {
+      const duty = resolveDuty(args[0]);
+      if (args[0] && !duty && !findMember(e, args[0])) return unknownDuty(args[0]);
+      const who = args.slice(duty ? 1 : 0).map((t) => findMember(e, t)).find(Boolean) ?? null;
+      if (who === actor) return "You can't cover yourself 😅";
+      return e.cantDo(actor, duty, who);
+    }
+
+    case 'away': case 'leave': case 'going': case 'out': {
+      const range = parseRange(e, args);
+      if (!range) {
+        return 'Tell me the dates, like *away 20-12 to 27-12*, *away 25dec*, *away today* or *away next week*.';
+      }
+      if (range.to < e.today()) return 'Those dates are in the past 🙂';
+      return e.addAbsence(actor, range.from < e.today() ? e.today() : range.from, range.to);
+    }
+
+    case 'back': case 'returned': case 'home':
+      return e.clearAbsences(actor);
+
+    case 'tally': case 'score': case 'stats':
+      return tally(e);
+
+    case 'report': case 'summary':
+      return weeklyReport(e, e.weekKey(), `W:${addDays(mondayOf(e.today()), 7)}`);
+
+    case 'pause': case 'unpause': case 'resume': {
+      if (!me.admin) return 'Only the admin can pause weeks.';
+      const date = args[0] ? parseDate(args[0], e.today()) : e.today();
+      if (!date) return 'Send e.g. *pause 28-12*.';
+      return e.pauseWeek(mondayOf(date), cmd === 'pause');
+    }
+
+    case 'void': {
+      if (!me.admin) return 'Only the admin can cancel turn-swaps.';
+      const d = e.debt(Number(String(args[0] ?? '').replace('#', '')));
+      if (!d || (d.status !== 'open' && d.status !== 'scheduled')) return 'No active turn-swap with that number. See *tally*.';
+      if (d.status === 'scheduled') {
+        const slot = e.s.periods[d.repayPeriod]?.slots.find((s) => s.repaying === d.id);
+        if (slot && !slot.done) { slot.person = d.creditor; slot.repaying = null; }
+      }
+      d.status = 'void';
+      return `🗑️ Turn-swap #${d.id} cancelled.`;
+    }
+
+    default:
+      return `Sorry, I didn't get that 🙈 Send *help* to see what I understand.`;
+  }
+}
+
+function findMember(e, token) {
+  if (!token) return null;
+  const t = token.toLowerCase().replace(/^@/, '');
+  return e.cfg.members.find((m) => m.id === t || m.name.toLowerCase() === t)?.id ?? null;
+}
+
+function unknownDuty(t) {
+  return `I don't know the duty "${t}". Use: kitchen, hall, veg, bathroom, dustbin, mop, dmart.`;
+}
+
+/** Parse "20-12 to 27-12", "20-12 27-12", "25 dec", "today", "this week", "next week", "3 days". */
+function parseRange(e, args) {
+  const today = e.today();
+  const s = args.join(' ')
+    .replace(/\b(from|till|until|upto)\b/g, ' ')
+    .replace(/\s+-\s+/g, ' to ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!s) return null;
+  if (s === 'this week') return { from: today, to: addDays(mondayOf(today), 6) };
+  if (s === 'next week') {
+    const mon = addDays(mondayOf(today), 7);
+    return { from: mon, to: addDays(mon, 6) };
+  }
+  let m = s.match(/^(?:for )?(\d+) days?$/);
+  if (m) return { from: today, to: addDays(today, Math.max(1, +m[1]) - 1) };
+
+  // Join "25 dec" into "25dec" so a date is always one token.
+  const parts = s.replace(/(\d{1,2}) ([a-z]{3,9})\b/g, '$1$2').split(/ to | /).filter((x) => x && x !== 'to');
+  const dates = parts.map((p) => parseDate(p, today));
+  if (!dates.length || dates.some((d) => !d) || dates.length > 2) return null;
+  return { from: dates[0], to: dates[1] ?? dates[0] };
+}
+
+export { fmtDate };

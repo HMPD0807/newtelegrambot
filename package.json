@@ -1,0 +1,20 @@
+{
+  "name": "roommate-duty-bot",
+  "version": "1.0.0",
+  "description": "WhatsApp bot that rotates roommate chores weekly, tracks absences and turn-swaps, and sends reminders.",
+  "type": "module",
+  "main": "src/server.js",
+  "engines": {
+    "node": ">=20.6"
+  },
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --env-file=.env src/server.js",
+    "sim": "node scripts/sim.js",
+    "test": "node --test test/"
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "pg": "^8.13.1"
+  }
+}
