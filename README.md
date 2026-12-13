@@ -61,7 +61,8 @@ Work in the group or in a private chat with the bot. In the group, use the `/` f
 | `/report` | Weekly report right now |
 | `/tally` | Done / missed / covered counts + pending swaps |
 | **Admin:** `/setgroup` | Send inside the group so the bot posts there |
-| **Admin:** `/pause 28-12` · `/unpause 28-12` | Holiday week: no duties, and the rotation doesn't move |
+| **Admin:** `/holiday 24-12 to 31-12` | Nobody home: no duties those days. Kitchen/hall continue where they stopped; a week with 4+ holiday days carries its weekly duties to the next week |
+| **Admin:** `/cancelholiday 24-12` · `/holidays` | Cancel one / list planned holidays |
 | **Admin:** `/void 3` · `/unlink harsh` | Cancel swap #3 · un-link someone's Telegram |
 | **Admin:** `/done for harsh`, `/away harsh 20-12` | Act for someone else |
 

@@ -114,12 +114,11 @@ export function announceWeek(e, W) {
     summary.push(`❌ Last week missed: ${Object.entries(byPerson).map(([id, l]) => `${e.name(id)} (${l.join(', ')})`).join('; ')}`);
   }
 
-  if (e.isPausedWeek(W)) {
-    e.post(`🏖️ No duties this week (${e.periodLabel(W)}), it's paused. Enjoy!`);
-    return;
-  }
   const p = e.period(W);
-  if (!p) return; // before the start date
+  if (!p) {
+    if (e.isPausedWeek(W)) e.post(`🏖️ Holiday week (${e.periodLabel(W)}): no duties. Everything carries forward. Enjoy!`);
+    return; // holiday, or before the start date
+  }
   e.applyAbsences(p); // absences added after the week was planned
 
   // Group: the full chart.

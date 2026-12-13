@@ -15,24 +15,27 @@ function who(e, s, marks) {
 export function chart(e, weekKey, { marks = false } = {}) {
   const p = e.period(weekKey);
   const lines = [];
-  if (e.isPausedWeek(weekKey)) {
-    lines.push(`📅 *${e.periodLabel(weekKey)}*: 🏖️ paused, no duties`);
+  const skipped = e.isPausedWeek(weekKey);
+  if (!p && skipped) {
+    lines.push(`📅 *${e.periodLabel(weekKey)}*: 🏖️ holiday, no duties (everything carries forward)`);
   } else if (!p) {
     lines.push(`📅 The rotation starts on ${fmtDate(e.cfg.startMonday)}.`);
   } else {
-    lines.push(`📅 *Week ${e.weekIndex(weekKey.slice(2)) + 1}* · ${e.periodLabel(weekKey)}`);
+    lines.push(skipped
+      ? `📅 *Holiday week* · ${e.periodLabel(weekKey)}\n🏖️ Weekly duties carry forward to next week.`
+      : `📅 *Week ${e.weekIndex(weekKey.slice(2)) + 1}* · ${e.periodLabel(weekKey)}`);
     for (const duty of DUTY_ORDER) {
       if (duty === 'kitchen' || duty === 'hall' || duty === 'dmart') continue;
       const slots = p.slots.filter((s) => s.duty === duty);
       if (slots.length) lines.push(`${DUTIES[duty].emoji} ${DUTIES[duty].label}: ${slots.map((s) => who(e, s, marks)).join(' + ')}`);
     }
+    if (!skipped && !p.slots.some((s) => s.duty === 'kmop')) lines.push('🧽🧹 Sunday mops: 🏖️ holiday, skipped');
     lines.push('', `${DUTIES.kitchen.emoji} *Kitchen* · ${DUTIES.hall.emoji} *Hall* (daily)`);
-    const days = [...new Set(p.slots.filter((s) => s.duty === 'kitchen').map((s) => s.date))];
-    for (const date of days) {
+    for (const date of e.periodDays(weekKey)) {
       const k = p.slots.find((s) => s.duty === 'kitchen' && s.date === date);
       const h = p.slots.find((s) => s.duty === 'hall' && s.date === date);
       const today = date === e.today() ? ' 👈 today' : '';
-      lines.push(`${fmtDay(date)}: ${who(e, k, marks)} · ${who(e, h, marks)}${today}`);
+      lines.push(k ? `${fmtDay(date)}: ${who(e, k, marks)} · ${who(e, h, marks)}${today}` : `${fmtDay(date)}: 🏖️ holiday${today}`);
     }
   }
   const monthKey = e.monthKey(weekKey.slice(2));
@@ -137,10 +140,16 @@ export function guide(e) {
     '• *Fair swap:* whoever covers you gets their *next turn of the same duty* done by you. You skip one, they skip one, so nobody does extra.',
     '• If the cover also can\'t, it passes on and the swap follows the person who finally does it. If the cover doesn\'t do it, the swap is cancelled.',
     '',
-    '*4️⃣ Going away*',
+    '*4️⃣ Going away (just you)*',
     '• /away 20-12 to 27-12 (also /away today, /away 25dec, /away next week, /away 3 days)',
     '• Every duty during those days is covered automatically, with the same fair swap: you do the covers\' next turns when you\'re back.',
     '• /back cancels your upcoming away dates.',
+    '',
+    '*🏖️ Holidays (nobody home)*',
+    '• The admin sends /holiday 24-12 to 31-12. No duties on those days.',
+    '• Kitchen/hall continue from where they stopped: if Wednesday was Yash\'s kitchen day and Wed–Fri are a holiday, Yash does Saturday.',
+    '• If 4+ days of a week are a holiday, that week\'s dustbin/bathroom/veg/mops carry forward to the next week.',
+    '• /holidays lists them · admin: /cancelholiday 24-12',
     '',
     '*5️⃣ The tally (/tally)*',
     '• *done*: duties you finished · *missed*: duties you didn\'t mark done · *covered others*: times you did someone else\'s turn',
@@ -182,7 +191,8 @@ export const HELP = [
 export const ADMIN_HELP = [
   '',
   '🔧 *Admin*',
-  '/pause 28-12 · /unpause 28-12: holiday week (no duties)',
+  '/holiday 24-12 to 31-12: nobody home, so no duties those days and everything carries forward',
+  '/cancelholiday 24-12 · /holidays: cancel one / list them',
   '/void 3: cancel turn-swap #3 · /unlink harsh',
   '/done for harsh · /away harsh 20-12: act for someone',
 ].join('\n');

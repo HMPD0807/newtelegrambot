@@ -76,6 +76,7 @@ export const BOT_COMMANDS = [
   ['next', "Next week's chart"],
   ['report', 'Weekly report'],
   ['tally', 'Who did what + pending swaps'],
+  ['holidays', 'Planned holidays (nobody home)'],
   ['iam', 'Link your Telegram: /iam harsh'],
   ['guide', 'How everything works (read this first)'],
   ['help', 'Short command list'],

@@ -38,6 +38,7 @@ export class Engine {
     this.s = state;
     this.nowMs = nowMs;
     this.out = [];
+    this.s.holidays ??= [];
   }
 
   // ---------- helpers ----------
@@ -81,15 +82,31 @@ export class Engine {
     return p.key === this.weekKey() ? `this week (${this.periodLabel(p.key)})` : `in the week ${this.periodLabel(p.key)}`;
   }
 
-  isPausedWeek(key) { return key[0] === 'W' && this.s.paused.includes(key.slice(2)); }
+  // ---------- holidays (nobody home: duties carry forward) ----------
+  /** A flat-wide holiday day: in a /holiday range, or in an old-style paused week. */
+  holidayOn(date) {
+    return (this.s.holidays ?? []).some((h) => h.from <= date && date <= h.to) || this.s.paused.includes(mondayOf(date));
+  }
 
-  pausedBefore(monday) { return this.s.paused.filter((p) => p >= this.cfg.startMonday && p < monday).length; }
+  /** A week whose weekly duties carry to the next week: 4+ holiday days. */
+  isPausedWeek(key) {
+    if (key[0] !== 'W') return false;
+    return this.periodDays(key).filter((d) => this.holidayOn(d)).length >= 4;
+  }
 
-  /** 0 for the first rotation week; paused weeks don't count. null before the start. */
+  /** Rotation week number (0 = first). Skipped (holiday) weeks don't count. null before the start. */
   weekIndex(monday) {
-    const d = daysBetween(this.cfg.startMonday, monday);
-    if (d < 0) return null;
-    return d / 7 - this.pausedBefore(monday);
+    if (daysBetween(this.cfg.startMonday, monday) < 0) return null;
+    let n = 0;
+    for (let m = this.cfg.startMonday; m < monday; m = addDays(m, 7)) if (!this.isPausedWeek(`W:${m}`)) n++;
+    return n;
+  }
+
+  /** Daily rotation counter: number of non-holiday days before this date. */
+  dayIndex(date) {
+    let n = 0;
+    for (let d = this.cfg.startMonday; d < date; d = addDays(d, 1)) if (!this.holidayOn(d)) n++;
+    return n;
   }
 
   // ---------- building a period from the rotation ----------
@@ -97,27 +114,30 @@ export class Engine {
     const n = this.cfg.members.length;
     const ids = this.ids();
     if (key[0] === 'W') {
-      if (this.isPausedWeek(key)) return null;
       const monday = key.slice(2);
       const idx = this.weekIndex(monday);
       if (idx === null) return null;
       const sunday = addDays(monday, 6);
       const list = [];
-      ids.forEach((id, i) => {
-        for (const duty of this.cfg.roles[(i + this.cfg.roleOffset + idx) % n]) {
-          list.push({ duty, person: id, date: MOP_DUTIES.includes(duty) ? sunday : null });
-        }
-      });
-      list.sort((a, b) => DUTY_ORDER.indexOf(a.duty) - DUTY_ORDER.indexOf(b.duty));
-      // Daily: kitchen and hall rotate every day; day counter skips paused weeks.
-      const day0 = idx * 7;
+      if (!this.isPausedWeek(key)) {
+        ids.forEach((id, i) => {
+          for (const duty of this.cfg.roles[(i + this.cfg.roleOffset + idx) % n]) {
+            if (MOP_DUTIES.includes(duty) && this.holidayOn(sunday)) continue; // nobody home on Sunday
+            list.push({ duty, person: id, date: MOP_DUTIES.includes(duty) ? sunday : null });
+          }
+        });
+        list.sort((a, b) => DUTY_ORDER.indexOf(a.duty) - DUTY_ORDER.indexOf(b.duty));
+      }
+      // Daily: kitchen and hall rotate every non-holiday day, continuing where they stopped.
+      let d = this.dayIndex(monday);
       for (let k = 0; k < 7; k++) {
         const date = addDays(monday, k);
-        const d = day0 + k;
+        if (this.holidayOn(date)) continue;
         list.push({ duty: 'kitchen', date, person: ids[this.cfg.kitchenOrder[d % n]] });
         list.push({ duty: 'hall', date, person: ids[this.cfg.kitchenOrder[(d + this.cfg.hallShift) % n]] });
+        d++;
       }
-      return list;
+      return list.length ? list : null;
     }
     const idx = monthsBetween(this.cfg.dmartStartMonth, key.slice(2));
     if (idx < 0) return null;
@@ -417,17 +437,61 @@ export class Engine {
       : `You don't have any upcoming away dates.`;
   }
 
-  pauseWeek(monday, on) {
-    const has = this.s.paused.includes(monday);
-    if (on && has) return `That week is already paused.`;
-    if (!on && !has) return `That week isn't paused.`;
-    const key = `W:${monday}`;
-    if (this.s.periods[key]?.closed) return `That week is already over.`;
-    if (on) this.s.paused.push(monday); else this.s.paused = this.s.paused.filter((x) => x !== monday);
-    for (const k of Object.keys(this.s.periods)) if (k[0] === 'W' && k >= key) this.dropPeriod(k);
-    this.post(on
-      ? `🏖️ Week of ${fmtDate(monday)} is *paused*. No duties that week, and the rotation continues after it.`
-      : `▶️ Week of ${fmtDate(monday)} is *back on*. Duties resume as normal.`);
+  /**
+   * Rebuild every open week from `monday` on, after holidays changed. Already-done work is kept
+   * (matched by duty + day + person); swaps made in those weeks are re-planned.
+   */
+  rebuildFrom(monday) {
+    const from = `W:${mondayOf(monday)}`;
+    const keys = Object.keys(this.s.periods).filter((k) => k[0] === 'W' && k >= from && !this.s.periods[k].closed).sort();
+    const doneKeys = new Set();
+    for (const k of keys) {
+      for (const s of this.s.periods[k].slots) if (s.done) doneKeys.add(`${s.duty}|${s.date}|${s.person}|${k}`);
+    }
+    for (const k of keys) this.dropPeriod(k);
+    for (const k of keys) {
+      const p = this.period(k);
+      if (!p) continue;
+      for (const s of p.slots) if (doneKeys.has(`${s.duty}|${s.date}|${s.person}|${k}`)) s.done = true;
+    }
+  }
+
+  addHoliday(from, to) {
+    if (to < from) [from, to] = [to, from];
+    if (to < this.today()) return 'Those dates are in the past 🙂';
+    if (from < this.today()) from = this.today();
+    (this.s.holidays ??= []).push({ from, to });
+    this.rebuildFrom(from);
+    const days = daysBetween(from, to) + 1;
+    const skippedWeeks = [];
+    for (let m = mondayOf(from); m <= to; m = addDays(m, 7)) if (this.isPausedWeek(`W:${m}`)) skippedWeeks.push(fmtDate(m));
+    this.post([
+      `🏖️ *Holiday: ${fmtDate(from)}${days > 1 ? ` – ${fmtDate(to)}` : ''}* (${days} day${days > 1 ? 's' : ''}). Nobody is home.`,
+      '• No kitchen/hall on those days. The daily order continues from where it stopped.',
+      skippedWeeks.length
+        ? `• Weekly duties of the week of ${skippedWeeks.join(', ')} carry forward to the next week.`
+        : '• Weekly duties (dustbin, bathroom, veg) stay as planned.',
+      'Send /status or /next to see the updated chart.',
+    ].join('\n'));
     return null;
+  }
+
+  removeHoliday(date) {
+    const before = (this.s.holidays ?? []).length + this.s.paused.length;
+    const hit = (this.s.holidays ?? []).filter((h) => h.from <= date && date <= h.to);
+    this.s.holidays = (this.s.holidays ?? []).filter((h) => !(h.from <= date && date <= h.to));
+    this.s.paused = this.s.paused.filter((m) => m !== mondayOf(date));
+    if (before === this.s.holidays.length + this.s.paused.length) return `No holiday on ${fmtDate(date)}. See /holidays.`;
+    const start = hit.length ? hit.map((h) => h.from).sort()[0] : mondayOf(date);
+    this.rebuildFrom(start < this.today() ? this.today() : start);
+    this.post(`▶️ Holiday${hit.length ? ` ${hit.map((h) => `${fmtDate(h.from)} – ${fmtDate(h.to)}`).join(', ')}` : ''} cancelled. Duties are back on as normal. Send /status to see the chart.`);
+    return null;
+  }
+
+  listHolidays() {
+    const today = this.today();
+    const list = (this.s.holidays ?? []).filter((h) => h.to >= today).sort((a, b) => (a.from < b.from ? -1 : 1));
+    if (!list.length) return '🏖️ No holidays planned. Admin: /holiday 24-12 to 31-12';
+    return `🏖️ *Planned holidays*\n${list.map((h) => `• ${fmtDate(h.from)}${h.from === h.to ? '' : ` – ${fmtDate(h.to)}`}`).join('\n')}\n\nAdmin: /cancelholiday <date> to remove one.`;
   }
 }

@@ -101,12 +101,27 @@ function respond(e, from, rawText) {
     case 'report': case 'summary':
       return weeklyReport(e, e.weekKey(), `W:${addDays(mondayOf(e.today()), 7)}`);
 
-    case 'pause': case 'unpause': case 'resume': {
-      if (!me.admin) return 'Only the admin can pause weeks.';
-      const date = args[0] ? parseDate(args[0], e.today()) : e.today();
-      if (!date) return 'Send e.g. /pause 28-12.';
-      return e.pauseWeek(mondayOf(date), cmd === 'pause');
+    case 'holiday': case 'vacation': case 'pause': {
+      if (!me.admin) return 'Only the admin can set a holiday (it changes everyone\'s duties).';
+      const range = parseRange(e, args);
+      if (!range) return 'Send the dates nobody is home, e.g. /holiday 24-12 to 31-12 (or /holiday next week, /holiday 25dec).';
+      // "/pause 28-12" (one date) = that whole week, as before
+      if (cmd === 'pause' && range.from === range.to) {
+        range.from = mondayOf(range.from);
+        range.to = addDays(range.from, 6);
+      }
+      return e.addHoliday(range.from, range.to);
     }
+
+    case 'cancelholiday': case 'unpause': case 'resume': case 'noholiday': {
+      if (!me.admin) return 'Only the admin can cancel a holiday.';
+      const date = args[0] ? parseDate(args.join(' ').replace(/(\d{1,2}) ([a-z]{3,9})\b/g, '$1$2').split(' ')[0], e.today()) : null;
+      if (!date) return 'Send a date inside the holiday, e.g. /cancelholiday 24-12. See /holidays.';
+      return e.removeHoliday(date);
+    }
+
+    case 'holidays':
+      return e.listHolidays();
 
     case 'void': {
       if (!me.admin) return 'Only the admin can cancel turn-swaps.';
