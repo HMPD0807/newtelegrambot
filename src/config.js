@@ -21,11 +21,11 @@ export function loadConfig(env = process.env, overrides = {}) {
 }
 
 export function parseMembers(raw) {
-  if (!raw) throw new Error('MEMBERS is not set. Example: MEMBERS=Me:919800000001,Harsh:919800000002,...');
+  if (!raw) throw new Error('MEMBERS is not set. Example: MEMBERS=Pruthvi,Harsh,Harshal,Yash');
   return raw.split(',').map((part) => {
-    const [name, phone] = part.split(':').map((s) => s.trim());
-    if (!name || !phone) throw new Error(`Bad MEMBERS entry "${part}". Use Name:phone`);
-    return { id: name.toLowerCase().replace(/\s+/g, ''), name, phone: phone.replace(/\D/g, '') };
+    const name = part.split(':')[0].trim(); // "Name" (older "Name:phone" also accepted)
+    if (!name) throw new Error(`Bad MEMBERS entry "${part}"`);
+    return { id: name.toLowerCase().replace(/\s+/g, ''), name };
   });
 }
 

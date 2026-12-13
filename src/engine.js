@@ -42,8 +42,12 @@ export class Engine {
   member(id) { return this.cfg.members.find((m) => m.id === id); }
   name(id) { return this.member(id)?.name ?? id; }
   ids() { return this.cfg.members.map((m) => m.id); }
+  /** Private message to one roommate. */
   send(to, text) { this.out.push({ to, text }); }
-  sendAll(text, except = []) { for (const id of this.ids()) if (!except.includes(id)) this.send(id, text); }
+  /** Message to the group chat (falls back to everyone's DMs if no group is set). */
+  post(text) { this.out.push({ to: 'group', text }); }
+  /** Answer in the chat the command came from. */
+  reply(text) { this.out.push({ to: 'reply', text }); }
   debt(id) { return this.s.debts.find((d) => d.id === id); }
   stat(id) { return (this.s.stats[id] ??= { done: 0, missed: 0, covered: 0 }); }
 
@@ -233,8 +237,12 @@ export class Engine {
     if (chosen === debtor) {
       this.send(chosen, `↩️ *${label}* ${when} is back with you (the cover can't do it), and your earlier swap is cancelled.`);
       this.send(orig, `✅ Passed *${label}* back to ${this.name(chosen)}.`);
+      this.post(`↩️ *${label}* ${when} is back with ${this.name(chosen)}.`);
       return { ok: true, msg: null };
     }
+
+    this.post(`🔁 ${this.name(orig)} ${why} → *${this.name(chosen)}* covers *${label}* ${when}.\n` +
+      `${this.name(debtor)} will do ${this.name(chosen)}'s next ${DUTIES[duty].short} turn.`);
 
     this.send(chosen,
       `🙋 ${this.name(orig)} ${why}, so you're covering *${label}* ${when}.\n` +
@@ -305,8 +313,8 @@ export class Engine {
     items = duty ? items.filter((x) => x.slot.duty === duty) : items.filter((x) => x.slot.duty !== 'dmart');
     if (!items.length) {
       return duty
-        ? `🤔 You don't have a pending *${DUTIES[duty].label}* right now. Send *status* to check.`
-        : `🤔 Nothing pending for you right now. Send *status* to see the chart.`;
+        ? `🤔 You don't have a pending *${DUTIES[duty].label}* right now. Send /status to check.`
+        : `🤔 Nothing pending for you right now. Send /status to see the chart.`;
     }
     for (const { slot } of items) slot.done = true;
     const names = items.map((x) => `${DUTIES[x.slot.duty].emoji} ${DUTIES[x.slot.duty].label}`).join('\n');
@@ -329,7 +337,7 @@ export class Engine {
     }
     if (!duty && items.length > 1) {
       const opts = items.map((x) => DUTIES[x.slot.duty].short.toLowerCase().split(' ').pop()).join(' / ');
-      return `Which one? You have ${items.length} duties. Send e.g. *cant ${opts.split(' / ')[0]}* (options: ${opts}).`;
+      return `Which one? You have ${items.length} duties. Send e.g. /cant ${opts.split(' / ')[0]} (options: ${opts}).`;
     }
     const { p, slot } = items[0];
     const res = this.cover(p, slot, 'cant', preferredId);
@@ -369,8 +377,8 @@ export class Engine {
     for (const k of Object.keys(this.s.periods)) if (k[0] === 'W' && k >= key) this.dropPeriod(k);
     const msg = on
       ? `🏖️ Week of ${fmtDate(monday)} is *paused*. No duties that week, and the rotation continues after it.`
-      : `▶️ Week of ${fmtDate(monday)} is *back on*. Duties resume as normal.`;
-    this.sendAll(msg);
+      : `▶️ Week of ${fmtDate(monday)} is /back on. Duties resume as normal.`;
+    this.post(msg);
     return null;
   }
 }

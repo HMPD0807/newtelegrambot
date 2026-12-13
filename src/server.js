@@ -1,54 +1,47 @@
-import crypto from 'node:crypto';
 import express from 'express';
 import { loadConfig } from './config.js';
 import { makeStore } from './store.js';
-import { makeSender } from './whatsapp.js';
+import { BOT_COMMANDS, makeTelegram } from './telegram.js';
 import { createApp } from './app.js';
 
+/*
+ * Two ways to run:
+ *  - On Render: PUBLIC_URL (or Render's own RENDER_EXTERNAL_URL) is set, so Telegram pushes
+ *    messages to /telegram (webhook). cron-job.org calls /tick to send reminders and keep it awake.
+ *  - On your PC: no public URL, so the bot asks Telegram for new messages itself (long polling)
+ *    and checks reminders every minute. Nothing else needed.
+ */
 const env = process.env;
 const cfg = loadConfig(env);
 const store = await makeStore(env);
-const sender = makeSender(env);
-const app = createApp({ cfg, store, sender });
+const bot = makeTelegram(env.TELEGRAM_BOT_TOKEN);
+const app = createApp({ cfg, store, bot });
+const publicUrl = env.PUBLIC_URL || env.RENDER_EXTERNAL_URL || '';
 
-if (!env.TICK_KEY) console.warn('⚠️  TICK_KEY is not set: /tick is disabled, so no reminders will be sent.');
-if (!env.APP_SECRET) console.warn('⚠️  APP_SECRET is not set: webhook signatures are not checked.');
+if (!env.TELEGRAM_BOT_TOKEN) console.warn('⚠️  TELEGRAM_BOT_TOKEN is not set: messages are only printed.');
+
+async function handleUpdate(update) {
+  const msg = update.message;
+  if (!msg?.text || !msg.from || msg.from.is_bot) return;
+  await app.inbound({
+    userId: msg.from.id,
+    chatId: msg.chat.id,
+    isPrivate: msg.chat.type === 'private',
+    text: msg.text,
+  });
+}
 
 const server = express();
-server.use(express.json({ verify: (req, _res, buf) => { req.rawBody = buf; } }));
+server.use(express.json());
 
 server.get('/', (_req, res) => res.send('Roommate duty bot is running ✅'));
 
-// Meta calls this once when you save the webhook URL.
-server.get('/webhook', (req, res) => {
-  if (req.query['hub.mode'] === 'subscribe' && env.VERIFY_TOKEN && req.query['hub.verify_token'] === env.VERIFY_TOKEN) {
-    return res.status(200).send(req.query['hub.challenge']);
-  }
-  res.sendStatus(403);
+server.post('/telegram', (req, res) => {
+  if (env.TELEGRAM_SECRET && req.get('x-telegram-bot-api-secret-token') !== env.TELEGRAM_SECRET) return res.sendStatus(401);
+  res.sendStatus(200);
+  handleUpdate(req.body).catch((err) => console.error('update failed:', err));
 });
 
-// Incoming WhatsApp messages.
-server.post('/webhook', (req, res) => {
-  if (env.APP_SECRET && !validSignature(req)) return res.sendStatus(401);
-  res.sendStatus(200); // answer Meta fast; process afterwards
-
-  for (const entry of req.body?.entry ?? []) {
-    for (const change of entry.changes ?? []) {
-      for (const msg of change.value?.messages ?? []) {
-        const text = msg.text?.body ?? msg.button?.text ?? msg.interactive?.button_reply?.title;
-        if (!text) continue;
-        const member = app.findByPhone(msg.from);
-        if (!member) {
-          console.log(`Ignoring message from unknown number ending ${String(msg.from).slice(-4)}`);
-          continue;
-        }
-        app.inbound(member.id, text).catch((err) => console.error('inbound failed:', err));
-      }
-    }
-  }
-});
-
-// cron-job.org calls this every ~10 minutes. It sends due reminders and keeps Render awake.
 server.all('/tick', async (req, res) => {
   if (!env.TICK_KEY || req.query.key !== env.TICK_KEY) return res.sendStatus(403);
   try {
@@ -60,14 +53,41 @@ server.all('/tick', async (req, res) => {
   }
 });
 
-function validSignature(req) {
-  const sig = req.get('x-hub-signature-256') ?? '';
-  const expected = `sha256=${crypto.createHmac('sha256', env.APP_SECRET).update(req.rawBody ?? '').digest('hex')}`;
-  return sig.length === expected.length && crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expected));
-}
-
 const port = Number(env.PORT) || 3000;
-server.listen(port, () => {
-  console.log(`🤖 Duty bot listening on :${port} | storage: ${store.kind} | ${sender.dry ? 'DRY RUN (printing messages)' : 'sending via WhatsApp'}`);
-  console.log(`   Members: ${cfg.members.map((m) => m.name + (m.admin ? ' (admin)' : '')).join(', ')} | rotation starts ${cfg.startMonday}`);
+server.listen(port, async () => {
+  console.log(`🤖 Duty bot on :${port} | storage: ${store.kind} | members: ${cfg.members.map((m) => m.name + (m.admin ? ' (admin)' : '')).join(', ')} | rotation starts ${cfg.startMonday}`);
+  // Reminders: check every minute while running (the /tick URL does the same from outside).
+  setInterval(() => app.tick().catch((err) => console.error('tick failed:', err)), 60_000);
+  app.tick().catch((err) => console.error('tick failed:', err));
+  if (bot.dry) return;
+
+  await bot.api('setMyCommands', { commands: BOT_COMMANDS }).catch((err) => console.warn(err.message));
+  if (publicUrl) {
+    await bot.api('setWebhook', {
+      url: `${publicUrl.replace(/\/$/, '')}/telegram`,
+      secret_token: env.TELEGRAM_SECRET || undefined,
+      allowed_updates: ['message'],
+    });
+    console.log(`📡 Webhook mode: ${publicUrl}/telegram`);
+  } else {
+    await bot.api('deleteWebhook', {});
+    console.log('🔄 Polling mode (running on your PC). Press Ctrl+C to stop.');
+    poll();
+  }
 });
+
+async function poll() {
+  let offset = 0;
+  for (;;) {
+    try {
+      const updates = await bot.api('getUpdates', { offset, timeout: 30, allowed_updates: ['message'] });
+      for (const u of updates) {
+        offset = u.update_id + 1;
+        await handleUpdate(u).catch((err) => console.error('update failed:', err));
+      }
+    } catch (err) {
+      console.error('polling error:', err.message);
+      await new Promise((r) => setTimeout(r, 5000));
+    }
+  }
+}

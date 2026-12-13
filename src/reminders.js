@@ -43,7 +43,7 @@ export function tick(e) {
     }
     if (dayIdx === 3 && after(times.midweek)) {
       once(`midweek:${W}`, () => nudge(e, p, (s) => !DAILY_DUTIES.includes(s.duty) && s.duty !== 'mop',
-        '⏰ Midweek check: still pending', 'Reply *done* once finished, or *cant <duty>* if you need a cover.'));
+        '⏰ Midweek check: still pending', 'Reply /done once finished, or /cant <duty> if you need a cover.'));
     }
     if (dayIdx === 5 && after(times.saturday)) {
       once(`saturday:${W}`, () => {
@@ -56,12 +56,12 @@ export function tick(e) {
     }
     if (dayIdx === 6 && after(times.report)) {
       // Separate action = separate WhatsApp message, so it isn't merged/truncated with the last call.
-      once(`report:${W}`, () => e.sendAll(weeklyReport(e, W, `W:${addDays(mondayOf(t.date), 7)}`)));
+      once(`report:${W}`, () => e.post(weeklyReport(e, W, `W:${addDays(mondayOf(t.date), 7)}`)));
     }
     if (dayIdx === 6 && after(times.final)) {
       once(`final:${W}`, () => nudge(e, p, () => true,
         '🔔 Last call for this week: still pending',
-        'Reply *done* tonight. Anything not done counts as missed in the tally.'));
+        'Reply /done tonight. Anything not done counts as missed in the tally.'));
     }
   }
 
@@ -76,7 +76,7 @@ export function tick(e) {
           for (const s of mp.slots) {
             if (!s.done) {
               const partner = mp.slots.find((x) => x !== s);
-              e.send(s.person, `🛒 DMart run with ${e.name(partner.person)} isn't done yet this month. Plan a day! Reply *done dmart* after.`);
+              e.send(s.person, `🛒 DMart run with ${e.name(partner.person)} isn't done yet this month. Plan a day! Reply /done dmart after.`);
             }
           }
         });
@@ -108,26 +108,29 @@ export function announceWeek(e, W) {
   }
 
   if (e.isPausedWeek(W)) {
-    e.sendAll(`🏖️ No duties this week (${e.periodLabel(W)}), it's paused. Enjoy!`);
+    e.post(`🏖️ No duties this week (${e.periodLabel(W)}), it's paused. Enjoy!`);
     return;
   }
   const p = e.period(W);
   if (!p) return; // before the start date
   e.applyAbsences(p); // absences added after the week was planned
 
-  const table = chart(e, W);
+  // Group: the full chart.
+  e.post([
+    '🌞 *Good morning! New week.*',
+    '',
+    chart(e, W),
+    ...(summary.length ? ['', ...summary] : []),
+    '',
+    'Send /done when finished · /help for commands',
+  ].join('\n'));
+
+  // Each person: just their own duties.
   for (const m of e.cfg.members) {
     const mine = myDuties(e, p, m.id);
     e.send(m.id, [
-      `🌞 Good morning ${m.name}! New week.`,
-      '',
-      '👤 *Your duties this week:*',
+      `👋 ${m.name}, your duties this week:`,
       mine.length ? mine.join('\n') : '• Nothing this week 🎉',
-      '',
-      table,
-      ...(summary.length ? ['', ...summary] : []),
-      '',
-      'Reply *done* when finished · *help* for commands',
     ].join('\n'));
   }
 }
@@ -139,11 +142,12 @@ export function announceMonth(e, M) {
   }
   const p = e.period(M);
   if (!p) return;
+  e.post(`🛒 *DMart duty for ${e.periodLabel(M)}*: ${p.slots.map((s) => e.name(s.person)).join(' + ')}`);
   for (const s of p.slots) {
     const partner = p.slots.find((x) => x !== s);
     e.send(s.person,
       `🛒 *DMart duty for ${e.periodLabel(M)}*: you + ${e.name(partner.person)}.\n` +
-      `Pick a day together. Reply *done dmart* after the trip, or *cant dmart* if you can't make it this month.`);
+      `Pick a day together. Reply /done dmart after the trip, or /cant dmart if you can't make it this month.`);
   }
 }
 

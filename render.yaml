@@ -14,19 +14,11 @@ services:
         sync: false
       - key: ADMIN
         sync: false
-      - key: WHATSAPP_TOKEN
+      - key: TELEGRAM_BOT_TOKEN
         sync: false
-      - key: PHONE_NUMBER_ID
-        sync: false
-      - key: VERIFY_TOKEN
-        generateValue: true
-      - key: APP_SECRET
-        sync: false
-      - key: TICK_KEY
-        generateValue: true
       - key: DATABASE_URL
         sync: false
-      - key: TEMPLATE_NAME
-        value: duty_update
-      - key: TEMPLATE_LANG
-        value: en
+      - key: TELEGRAM_SECRET
+        generateValue: true
+      - key: TICK_KEY
+        generateValue: true

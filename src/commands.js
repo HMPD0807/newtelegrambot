@@ -2,19 +2,36 @@ import { resolveDuty } from './duties.js';
 import { addDays, fmtDate, mondayOf, parseDate } from './time.js';
 import { ADMIN_HELP, HELP, chart, myDuties, tally, weeklyReport } from './format.js';
 
-/** Handle one WhatsApp message from a roommate. Replies are queued on e.out. */
-export function handleMessage(e, from, rawText) {
+const UNKNOWN = Symbol('unknown');
+
+/** Turn "/Done@RoomBot kitchen" or "done kitchen" into ['done', 'kitchen']. */
+export function tokenize(rawText) {
+  const text = rawText.toLowerCase().trim()
+    .replace(/^\//, '')
+    .replace(/^(\S+)@\w+/, '$1')
+    .replace(/[’']/g, '')
+    .replace(/\b(cannot|can not|cant|unable|skip)\b/g, 'cant')
+    .replace(/[!?.,]+$/g, '');
+  return text.split(/\s+/).filter(Boolean);
+}
+
+/**
+ * Handle one message from a roommate. The answer is queued as e.reply().
+ * quiet: don't answer messages we don't understand (used in the group chat).
+ */
+export function handleMessage(e, from, rawText, { quiet = false } = {}) {
   const reply = respond(e, from, rawText);
-  if (reply) e.send(from, reply);
+  if (reply === UNKNOWN) {
+    if (!quiet) e.reply(`Sorry, I didn't get that 🙈 Send /help to see what I understand.`);
+    return false;
+  }
+  if (reply) e.reply(reply);
+  return true;
 }
 
 function respond(e, from, rawText) {
   const me = e.member(from);
-  let text = rawText.toLowerCase().trim()
-    .replace(/[’']/g, '')
-    .replace(/\b(cannot|can not|cant|unable|skip)\b/g, 'cant')
-    .replace(/[!?.,]+$/g, '');
-  let tokens = text.split(/\s+/).filter(Boolean);
+  let tokens = tokenize(rawText);
 
   // Admin can act for someone else: "... for harsh" or "away harsh 20-12"
   let actor = from;
@@ -33,7 +50,7 @@ function respond(e, from, rawText) {
   const args = tokens.slice(1);
 
   switch (cmd) {
-    case 'hi': case 'hello': case 'hey': case 'help': case 'menu': case 'commands':
+    case 'start': case 'hi': case 'hello': case 'hey': case 'help': case 'menu': case 'commands':
       return HELP + (me.admin ? `\n${ADMIN_HELP}` : '');
 
     case 'status': case 'week': case 'chart': case 'duty': case 'duties': {
@@ -67,7 +84,7 @@ function respond(e, from, rawText) {
     case 'away': case 'leave': case 'going': case 'out': {
       const range = parseRange(e, args);
       if (!range) {
-        return 'Tell me the dates, like *away 20-12 to 27-12*, *away 25dec*, *away today* or *away next week*.';
+        return 'Tell me the dates, like /away 20-12 to 27-12, /away 25dec, /away today or /away next week.';
       }
       if (range.to < e.today()) return 'Those dates are in the past 🙂';
       return e.addAbsence(actor, range.from < e.today() ? e.today() : range.from, range.to);
@@ -85,14 +102,14 @@ function respond(e, from, rawText) {
     case 'pause': case 'unpause': case 'resume': {
       if (!me.admin) return 'Only the admin can pause weeks.';
       const date = args[0] ? parseDate(args[0], e.today()) : e.today();
-      if (!date) return 'Send e.g. *pause 28-12*.';
+      if (!date) return 'Send e.g. /pause 28-12.';
       return e.pauseWeek(mondayOf(date), cmd === 'pause');
     }
 
     case 'void': {
       if (!me.admin) return 'Only the admin can cancel turn-swaps.';
       const d = e.debt(Number(String(args[0] ?? '').replace('#', '')));
-      if (!d || (d.status !== 'open' && d.status !== 'scheduled')) return 'No active turn-swap with that number. See *tally*.';
+      if (!d || (d.status !== 'open' && d.status !== 'scheduled')) return 'No active turn-swap with that number. See /tally.';
       if (d.status === 'scheduled') {
         const slot = e.s.periods[d.repayPeriod]?.slots.find((s) => s.repaying === d.id);
         if (slot && !slot.done) { slot.person = d.creditor; slot.repaying = null; }
@@ -102,7 +119,7 @@ function respond(e, from, rawText) {
     }
 
     default:
-      return `Sorry, I didn't get that 🙈 Send *help* to see what I understand.`;
+      return UNKNOWN;
   }
 }
 
