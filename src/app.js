@@ -119,7 +119,11 @@ export function createApp({ cfg, store, bot, clock = () => Date.now(), log = con
   return {
     inbound,
     tick() {
-      return run((e) => tick(e));
+      return run((e) => {
+        // Nobody reachable yet (no /iam, no group): don't mark reminders as sent.
+        if (!e.s.groupId && !Object.keys(e.s.links).length) return;
+        tick(e);
+      });
     },
   };
 }
