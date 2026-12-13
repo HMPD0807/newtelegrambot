@@ -15,12 +15,20 @@ const env = process.env;
 const cfg = loadConfig(env);
 const store = await makeStore(env);
 const bot = makeTelegram(env.TELEGRAM_BOT_TOKEN);
-const app = createApp({ cfg, store, bot });
+const me = bot.dry ? null : await bot.api('getMe').catch(() => null);
+const app = createApp({ cfg, store, bot, botName: me?.username ?? null });
+const UPDATES = ['message', 'my_chat_member'];
 const publicUrl = env.PUBLIC_URL || env.RENDER_EXTERNAL_URL || '';
 
 if (!env.TELEGRAM_BOT_TOKEN) console.warn('⚠️  TELEGRAM_BOT_TOKEN is not set: messages are only printed.');
 
 async function handleUpdate(update) {
+  // Bot was added to a group: leave immediately if it's not our group.
+  const added = update.my_chat_member;
+  if (added && added.chat.type !== 'private' && ['member', 'administrator'].includes(added.new_chat_member?.status)) {
+    await app.addedToChat(added.chat.id);
+    return;
+  }
   const msg = update.message;
   if (!msg?.text || !msg.from || msg.from.is_bot) return;
   await app.inbound({
@@ -66,7 +74,7 @@ server.listen(port, async () => {
     await bot.api('setWebhook', {
       url: `${publicUrl.replace(/\/$/, '')}/telegram`,
       secret_token: env.TELEGRAM_SECRET || undefined,
-      allowed_updates: ['message'],
+      allowed_updates: UPDATES,
     });
     console.log(`📡 Webhook mode: ${publicUrl}/telegram`);
   } else {
@@ -80,7 +88,7 @@ async function poll() {
   let offset = 0;
   for (;;) {
     try {
-      const updates = await bot.api('getUpdates', { offset, timeout: 30, allowed_updates: ['message'] });
+      const updates = await bot.api('getUpdates', { offset, timeout: 30, allowed_updates: UPDATES });
       for (const u of updates) {
         offset = u.update_id + 1;
         await handleUpdate(u).catch((err) => console.error('update failed:', err));

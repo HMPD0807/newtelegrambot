@@ -91,10 +91,14 @@ Create a project at neon.tech and copy the connection string. That's `DATABASE_U
 Render's free plan sleeps after 15 minutes idle. On **cron-job.org**, create a job that calls
 `https://<your-app>.onrender.com/tick?key=<TICK_KEY>` **every 10 minutes**.
 
-### 6. Everyone joins
-1. Each roommate opens the bot in Telegram, presses **Start**, and sends `/iam <their name>`.
-2. Create (or use) your flat's group and **add the bot** to it.
-3. The admin sends `/setgroup` **in the group**.
+### 6. Everyone joins (the bot is private to your flat)
+1. **Admin first:** open the bot in Telegram, press **Start**, and send `/iam <your name>`. Only the admin can link in a private chat.
+2. Add the bot to your flat's group, and send `/setgroup` **in the group**.
+3. In BotFather: `/setjoingroups` → your bot → **Disable**, so nobody can add it to other groups.
+   (It also leaves any other group by itself.)
+4. Each roommate sends `/iam <their name>` **in the group** (linking only works there), then opens the bot privately and presses **Start** so it can DM them.
+
+Strangers who find the bot get "🔒 private bot" and nothing else.
 
 Done. The first chart arrives on Monday at 09:00, or send `/status` any time.
 

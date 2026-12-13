@@ -24,6 +24,10 @@ export function makeTelegram(token, log = console) {
   return {
     dry,
     api,
+    async leaveChat(chatId) {
+      if (dry) { log.log(`🚪 would leave chat ${chatId}`); return; }
+      await api('leaveChat', { chat_id: chatId });
+    },
     /** `html` must already be safe HTML (use toHtml). Long messages are split. */
     async sendHtml(chatId, html, label = chatId) {
       if (dry) {

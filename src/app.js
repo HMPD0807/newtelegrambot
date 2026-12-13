@@ -11,7 +11,8 @@ import { mention, toHtml } from './telegram.js';
  *   state.links   { memberId: telegramUserId }   set by "/iam <name>"
  *   state.groupId the group chat id              set by "/setgroup" (admin, inside the group)
  */
-export function createApp({ cfg, store, bot, clock = () => Date.now(), log = console }) {
+export function createApp({ cfg, store, bot, clock = () => Date.now(), log = console, botName = null }) {
+  const leaveQueue = [];
   let chain = Promise.resolve();
   const serial = (fn) => {
     const next = chain.then(fn, fn);
@@ -75,29 +76,54 @@ export function createApp({ cfg, store, bot, clock = () => Date.now(), log = con
       const [cmd, ...args] = tokenize(text);
       const names = cfg.members.map((m) => m.name).join(', ');
 
+      // ---- Privacy: the bot only works in ONE group, for the 4 roommates ----
+      const group = e.s.groupId ?? null;
+      const inOurGroup = !isPrivate && group !== null && chatId === group;
+      if (!isPrivate && group !== null && !inOurGroup) {
+        leaveQueue.push(chatId); // some other group: leave it
+        return;
+      }
+      const admin = cfg.members.find((m) => m.admin);
+
       if (cmd === 'iam') {
         const target = cfg.members.find((m) => m.id === args[0] || m.name.toLowerCase() === args[0]);
-        if (!target) return e.reply(`Who are you? Send /iam followed by your name, one of: ${names}`);
-        if (memberId === target.id) return e.reply(`You're already linked as ${target.name} 👍`);
+        if (memberId && (!target || memberId === target.id)) return e.reply(`You're linked as ${e.name(memberId)} 👍`);
+        // Who may link where:
+        //  - the admin: in a private chat, only while the admin isn't linked yet
+        //  - everyone else: only inside our group (only people you added can be there)
+        const adminFirst = isPrivate && target?.admin && !links[target.id];
+        if (!adminFirst && !inOurGroup) {
+          if (!memberId && isPrivate && links[admin.id]) return e.reply('🔒 This is a private bot for one flat. To join, send /iam <your name> inside the flat\'s Telegram group.');
+          if (!memberId && isPrivate) return e.reply('🔒 This is a private bot for one flat.');
+          if (!group) return e.reply('The admin needs to /setgroup first. Then send /iam <your name> in the group.');
+          return;
+        }
+        if (!target) return e.reply(`Send /iam followed by your name, one of: ${names}`);
         if (memberId) return e.reply(`This Telegram account is already linked as ${e.name(memberId)}. Ask the admin to /unlink you first.`);
-        if (links[target.id]) return e.reply(`${target.name} is already linked to another Telegram account. Ask the admin to /unlink ${target.id}.`);
+        if (links[target.id]) return e.reply(`${target.name} is already linked to another account. If that's wrong, the admin can /unlink ${target.id}.`);
         links[target.id] = userId;
+        if (inOurGroup && userId !== links[admin.id]) e.send(admin.id, `🔗 ${target.name} just linked their Telegram (in the group).`);
         e.reply(`✅ Hi ${target.name}! You're linked.` +
-          (isPrivate ? ' I\'ll send your personal reminders here.' : ' Also open a private chat with me and press *Start*, so I can DM your reminders.') +
+          (isPrivate ? ' I\'ll send your personal reminders here.' : ' Also open a private chat with me (t.me/' + (botName ?? 'the bot') + ') and press *Start*, so I can DM your reminders.') +
           '\nSend /status to see this week.');
         return;
       }
 
       if (!memberId) {
-        // Only nag strangers in private chats; in the group stay quiet unless they're clearly talking to the bot.
-        if (isPrivate || text.trim().startsWith('/')) e.reply(`👋 Hi! First tell me who you are: /iam <name>\nNames: ${names}`);
+        // Strangers: one short line in private, silence in the group.
+        if (isPrivate) e.reply('🔒 This is a private bot for one flat.');
+        else if (inOurGroup && text.trim().startsWith('/')) e.reply(`First link yourself: /iam <name>\nNames: ${names}`);
         return;
       }
+
+      // Not in our group and not private: only the admin's /setgroup is allowed (before any group is set).
+      if (!isPrivate && !inOurGroup && cmd !== 'setgroup') return;
       const me = e.member(memberId);
 
       if (cmd === 'setgroup') {
         if (!me.admin) return e.reply('Only the admin can set the group.');
         if (isPrivate) return e.reply('Send /setgroup *inside the group chat* where I should post.');
+        if (group !== null && group !== chatId) leaveQueue.push(group);
         e.s.groupId = chatId;
         e.reply('✅ This group is set. I\'ll post the weekly chart, covers and the Sunday report here.');
         return;
@@ -113,11 +139,24 @@ export function createApp({ cfg, store, bot, clock = () => Date.now(), log = con
       }
 
       handleMessage(e, memberId, text, { quiet: !isPrivate });
-    }, chatId);
+    }, chatId).then(async (out) => {
+      while (leaveQueue.length) {
+        const id = leaveQueue.shift();
+        await bot.leaveChat?.(id).catch((err) => log.warn(`leaveChat failed: ${err.message}`));
+      }
+      return out;
+    });
+  }
+
+  /** Called when the bot is added to a chat: leave right away unless it's our group (or no group is set yet). */
+  async function addedToChat(chatId) {
+    const state = (await store.load()) ?? {};
+    if (state.groupId && state.groupId !== chatId) await bot.leaveChat?.(chatId).catch(() => {});
   }
 
   return {
     inbound,
+    addedToChat,
     tick() {
       return run((e) => {
         // Nobody reachable yet (no /iam, no group): don't mark reminders as sent.
